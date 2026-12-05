@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from google import genai
 from google.genai import types
 
@@ -70,6 +71,7 @@ class GeminiGenerator:
                 "answer": not_found_message(lang),
                 "language": lang,
                 "grounded": False,
+                "out_of_scope": True,
                 "reason": "no_relevant_chunks",
             }
 
@@ -89,15 +91,24 @@ class GeminiGenerator:
             f"If the context does not answer the question, reply ONLY with: {not_found_message(lang)}"
         )
 
-        client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model=self.model_name,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                temperature=0.1,
-            ),
-        )
+        client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=30000))
+        response = None
+        for attempt in range(3):
+            try:
+                response = client.models.generate_content(
+                    model=self.model_name,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_PROMPT,
+                        temperature=0.1,
+                    ),
+                )
+                break
+            except Exception as exc:
+                transient = any(code in str(exc) for code in ("500", "502", "503", "504"))
+                if attempt == 2 or not transient:
+                    raise
+                time.sleep(1.5 * (attempt + 1))
         answer = (response.text or "").strip()
         if not answer:
             answer = not_found_message(lang)
@@ -107,5 +118,6 @@ class GeminiGenerator:
             "answer": answer,
             "language": lang,
             "grounded": not is_fallback,
+            "out_of_scope": is_fallback,
             "reason": "fallback_not_found" if is_fallback else "answered_from_context",
         }

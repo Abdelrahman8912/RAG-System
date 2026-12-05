@@ -1,99 +1,122 @@
-# نظام RAG لإرشاد القبول في جامعة جنوب الوادي (الحكومية والأهلية)
-# SVU & SVNU Bilingual Admissions RAG System
+# SVU & SVNU Admissions RAG System
 
-نظام RAG متكامل (6 مراحل مطابقة للمخطط):
-1. **Load Docs** (`rag/stage1_loader.py`): تحميل ملفات JSON الخاصة بجامعة جنوب الوادي الأهلية (SVNU) والحكومية (SVU) ومسارات Study in Egypt.
-2. **Chunk** (`rag/stage2_chunker.py`): تقسيم النصوص مع الحفاظ على سياق الكلية ونوع الجامعة ونوع الطالب في كل Chunk.
-3. **Embed** (`rag/stage3_embedder.py`): يدعم وضعين:
-   - **الوضع الخفيف بدون موديل (افتراضي على جهازك `ALLOW_MODEL_DOWNLOAD=false`)**: يقرأ الـ chunks المفهرسة مباشرة من `chroma_db/` دون تحميل أي موديل تضمين ضخم (1.1 GB).
-   - **الوضع المتجهي الكامل**: عند وجود الموديل المحلي في `models/multilingual-e5-base` (كما في Lightning AI) يستخدم `intfloat/multilingual-e5-base`.
-4. **Index** (`rag/stage4_indexer.py`): حفظ الفهرس (Vector Index) بشكل دائم داخل **ChromaDB** في `chroma_db/`.
-5. **Retrieve** (`rag/stage5_retriever.py`): استرجاع أقرب الـ chunks مع فلتر عتبة التشابه (`MIN_SIMILARITY_SCORE`) لمنع الإجابات خارج البيانات.
-6. **Generate** (`rag/stage6_generator.py`): توليد الإجابة عبر **Google AI Studio (Gemini API)** مع Prompt صارم:
-   - سؤال بالإنجليزية ← إجابة بالإنجليزية.
-   - سؤال بالعربية ← إجابة بالعربية مع ترجمة المحتوى الإنجليزي بدقة.
-   - الالتزام التام بالبيانات المرفقة فقط، وإذا لم توجد الإجابة يرجع: `"أنا لا أجد ما أريد قوله لك"`.
+نظام RAG ثنائي اللغة (العربية والإنجليزية) للإجابة عن أسئلة القبول في جامعة جنوب الوادي الحكومية (SVU) والأهلية (SVNU)، إضافةً إلى بيانات Study in Egypt.
 
----
+## هيكل المشروع
 
-## 1. وضع مفتاح Google AI Studio API
-افتح ملف `.env` وضع مفتاحك من [Google AI Studio](https://aistudio.google.com/apikey):
-
-```env
-GEMINI_API_KEY=ضع_مفتاح_API_هنا
-GEMINI_MODEL=gemini-2.5-flash
+```text
+app/       واجهة FastAPI
+rag/       مراحل التحميل والتقسيم والفهرسة والاسترجاع والتوليد
+scripts/   بناء الفهرس والتقييم وأدوات التشغيل
+tests/     اختبارات المشروع
+data/      ملفات بيانات القبول بصيغة JSON
+docs/      أدلة التشغيل وتحديث البيانات
 ```
 
-*(يمكنك أيضاً إرسال المفتاح مع كل طلب في الهيدر `X-Gemini-API-Key` عند استدعاء الـ Endpoint.)*
+نفّذ أوامر `python -m ...` من جذر المشروع.
 
----
+يمر السؤال بمراحل التحميل والتقسيم والتضمين والفهرسة في ChromaDB والاسترجاع ثم توليد الإجابة عبر Gemini. يمكن تشغيل الاسترجاع بطريقتين:
 
-## 2. التشغيل على Lightning AI
-الفهرس (`chroma_db/`) والموديل (`models/multilingual-e5-base/`) جاهزان ومحفوظان بالفعل على Lightning Studio:
+- **BM25:** قواعد لغوية واسترجاع نصي، من دون موديل تضمين. يُستخدم إذا لم يوجد موديل محلي أو إذا لم تُثبت مكتبة `sentence-transformers`. يمكن بناء الفهرس بهذا الوضع.
+- **دلالي:** Sentence Transformers مع `intfloat/multilingual-e5-base`، ويتطلب تثبيت `requirements.txt` والموديل. يُحمّل تلقائيًا عند وجودهما.
+
+## التثبيت والتشغيل
+
+يتطلب Python 3.10 أو أحدث.
+
+### باستخدام بيئة Conda
+
+ملف `environment.yml` يثبت المتطلبات الكاملة اللازمة للموديل الدلالي:
 
 ```bash
-cd /teamspace/studios/this_studio/svu_rag
-./start_server.sh
+conda env create -f environment.yml
+conda activate svu_rag
+python -m scripts.build_index
+python -m app.api
 ```
 
-- التوثيق التفاعلي (Swagger UI): `http://localhost:8000/docs`
-- في Lightning Studio يمكنك فتح **Port 8000** من قائمة **Ports / API** للحصول على رابط عام تستخدمه في أي برنامج أو تطبيق آخر.
+إذا كانت بيئة `svu_rag` موجودة بالفعل، ابدأ من `conda activate svu_rag`.
 
----
-
-## 3. التحميل والتشغيل على جهازك (Windows / Local)
-يمكنك تحميل مجلد `svu_rag` كاملاً (أو ملف `svu_rag_bundle.tar.gz`) من Lightning Studio:
+### الوضع الخفيف
 
 ```bash
-scp -r s_01m8aae052c5ayy7v059s6959x@ssh.lightning.ai:/teamspace/studios/this_studio/svu_rag .
+python -m venv .venv
+source .venv/bin/activate       # Windows: .venv\Scripts\activate
+pip install -r requirements-lite.txt
+cp .env.example .env            # Windows: copy .env.example .env
+# أضف مفتاح Gemini إلى .env لاستخدام /ask
+python -m scripts.build_index
+python -m app.api
 ```
-*(مع استثناء `.venv` الخاص بـ Linux إذا أردت تحميل Bundle أخف عبر `svu_rag_bundle.tar.gz`)*
 
-على جهازك:
-1. تأكد من وجود Python 3.10–3.12.
-2. أنشئ بيئة وثبت المكتبات (أو شغّل `start_server.bat` مباشرة):
-   ```powershell
-   cd svu_rag
-   python -m venv .venv
-   .venv\Scripts\activate
-   pip install -r requirements-lite.txt
-   ```
-3. ضع `GEMINI_API_KEY` في `.env`.
-4. شغّل السيرفر:
-   ```powershell
-   uvicorn api:app --host 0.0.0.0 --port 8000
-   ```
-   *(لن يحتاج إلى تحميل الموديل الضخم أو إعادة بناء ChromaDB Index لأن `chroma_db/` موجود وجاهز مع المشروع بحجم أقل من 2 MB!)*
+### الوضع الدلالي
 
----
+ثبت المتطلبات الكاملة بدل الخفيفة، ثم اسمح بتنزيل الموديل عند بناء الفهرس (أو ضع الموديل محليًا في المسار المحدد):
 
-## 4. استخدام الـ Endpoints من أي برنامج آخر
-
-### `POST /ask`
 ```bash
-curl -X POST http://localhost:8000/ask \
+pip install -r requirements.txt
+ALLOW_MODEL_DOWNLOAD=true python -m scripts.build_index
+python -m app.api
+```
+
+يُحفظ الموديل في `models/multilingual-e5-base`. بعد تنزيله مرة، يمكن إعادة بناء الفهرس من دون `ALLOW_MODEL_DOWNLOAD=true`.
+
+يعيد `python -m scripts.build_index` بناء الفهرس بالكامل. استخدم `python -m scripts.build_index --append` لإضافة/تحديث سجلات البيانات من دون حذف السجلات القديمة؛ إذا حذفت بيانات من المصدر، نفّذ إعادة بناء كاملة لإزالة سجلاتها من الفهرس.
+
+### Docker
+
+```bash
+cp .env.example .env
+# أضف GEMINI_API_KEY إلى .env
+docker compose up --build
+```
+
+يبني Docker صورة خفيفة، ويُنشئ الفهرس عند بدء الخدمة إذا كان فارغًا. لتغيير ذلك اضبط `AUTO_BUILD_INDEX=false` في `.env`، ثم أنشئ الفهرس يدويًا.
+
+التوثيق التفاعلي: `http://localhost:8001/docs`.
+
+## API
+
+| المسار | الوظيفة |
+|---|---|
+| `GET /health` | حالة الخدمة والفهرس وإعدادات الموديل |
+| `GET /stats` | إحصاءات البيانات المفهرسة |
+| `POST /retrieve` | إرجاع المقاطع المسترجعة من دون Gemini |
+| `POST /ask` | إجابة كاملة، مع دعم اختياري لسجل المحادثة |
+| `POST /ask/stream` | بث الإجابة كنص عادي |
+
+مثال:
+
+```bash
+curl -X POST http://localhost:8001/ask \
   -H "Content-Type: application/json" \
-  -d '{"question": "ازاي اقدم في كلية الطب جامعة جنوب الوادي الأهلية كطالب وافد؟"}'
+  -H "X-API-Key: <API_KEY إذا كان مفعّلًا>" \
+  -d '{"question":"ازاي اقدم في كلية الطب الأهلية؟","history":[]}'
 ```
 
-مثال Python:
-```python
-import requests
+أرسل `X-API-Key` عند ضبط `API_KEY`. ويمكن إرسال مفتاح Gemini للطلب عبر `X-Gemini-API-Key` بدل تخزينه في الخادم. يصنف `/ask` الرد بحقل `out_of_scope`: تكون قيمته `true` إذا لم يسترجع النظام سياقًا مناسبًا أو لم يجد Gemini الإجابة في السياق، ويعيد حينها رسالة عدم العثور مع `grounded=false` وسبب التصنيف في `reason`.
 
-resp = requests.post(
-    "http://localhost:8000/ask",
-    json={"question": "How do I apply to Faculty of Engineering (SVU) as a regular student?"},
-)
-print(resp.json()["answer"])
-```
+## الإعدادات المهمة
 
-### `POST /retrieve`
-لاسترجاع الـ chunks فقط بدون استدعاء Gemini:
+- `GEMINI_API_KEY`: مطلوب لتوليد الإجابات، وليس لبناء الفهرس أو `/retrieve`.
+- `GEMINI_MODEL`: موديل Gemini؛ الافتراضي `gemini-2.5-flash`.
+- `ALLOW_MODEL_DOWNLOAD`: يسمح بتنزيل موديل Sentence Transformers عند غيابه.
+- `CHROMA_DB_DIR`, `DATA_DIR`: مسار قاعدة البيانات ومصادر JSON.
+- `API_KEY`: اختياري، لتفعيل حماية المسارات التشغيلية.
+- `RATE_LIMIT_PER_MIN`: حد الطلبات لكل عنوان IP، والافتراضي 30؛ القيمة 0 تعطل الحد.
+- `ALLOWED_ORIGINS`: قائمة نطاقات CORS مفصولة بفواصل، والافتراضي `*`.
+- `AUTO_BUILD_INDEX`: بناء الفهرس تلقائيًا عند بدء الخادم إذا كان فارغًا.
+- `HYBRID_SEARCH`: دمج نتائج BM25 والمتجهات، ويتطلب توفر موديل التضمين.
+
+## التقييم وتحديث البيانات
+
 ```bash
-curl -X POST http://localhost:8000/retrieve \
-  -H "Content-Type: application/json" \
-  -d '{"question": "كلية الحاسبات جامعة جنوب الوادي الأهلية", "top_k": 3}'
+python -m scripts.evaluate                 # تقييم الاسترجاع
+python -m scripts.evaluate --hybrid        # مقارنة الاسترجاع الهجين
+python -m scripts.calibrate                # اقتراح عتبة التشابه
+python -m scripts.evaluate_answers --n 8   # استدعاء Gemini؛ يستهلك الحصة
+pip install -r requirements-dev.txt
+pytest
 ```
 
-### `GET /health` و `GET /stats`
-لفحص حالة الـ Index والموديل والإحصائيات.
+لتحديث بيانات القبول وإعادة بناء الفهرس، راجع [دليل تحديث البيانات](docs/UPDATING_DATA.md).

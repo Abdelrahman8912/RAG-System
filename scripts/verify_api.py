@@ -6,15 +6,19 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 import requests
+
+PROJECT_DIR = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", "8011"],
+        [sys.executable, "-m", "uvicorn", "app.api:app", "--host", "127.0.0.1", "--port", "8011"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        cwd=PROJECT_DIR,
     )
     try:
         base = "http://127.0.0.1:8011"

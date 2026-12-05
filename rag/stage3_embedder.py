@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 
@@ -26,7 +27,18 @@ class Embedder:
         if not has_local and not allow_download:
             return
 
-        from sentence_transformers import SentenceTransformer
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError:
+            if has_local:
+                warnings.warn(
+                    "A local embedding model exists, but sentence-transformers is not installed; "
+                    "using model-free BM25 retrieval. Install requirements.txt to enable vectors.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+                return
+            raise
 
         if has_local:
             self.model = SentenceTransformer(str(model_dir), device=device)

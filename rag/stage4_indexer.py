@@ -28,10 +28,10 @@ class ChromaIndexer:
     def build_index(
         self,
         chunks: list[TextChunk],
-        embeddings: list[list[float]],
+        embeddings: list[list[float]] | None = None,
         reset: bool = True,
     ) -> int:
-        if len(chunks) != len(embeddings):
+        if embeddings is not None and len(chunks) != len(embeddings):
             raise ValueError("Chunks and embeddings length mismatch.")
 
         if reset:
@@ -41,12 +41,16 @@ class ChromaIndexer:
                 pass
 
         collection = self.get_collection()
-        collection.upsert(
+        records: dict[str, Any] = dict(
             ids=[c.chunk_id for c in chunks],
             documents=[c.text for c in chunks],
             metadatas=[c.metadata for c in chunks],
-            embeddings=embeddings,
         )
+        # Chroma can persist text and metadata without vectors. This supports
+        # model-free BM25 retrieval in the lightweight installation.
+        if embeddings is not None:
+            records["embeddings"] = embeddings
+        collection.upsert(**records)
         return collection.count()
 
     def get_stats(self) -> dict[str, Any]:

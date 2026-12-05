@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,6 +49,23 @@ def get_settings() -> Settings:
         or ""
     ).strip()
 
+    chunk_size = int(os.getenv("CHUNK_SIZE", "1100"))
+    chunk_overlap = int(os.getenv("CHUNK_OVERLAP", "180"))
+    top_k = int(os.getenv("TOP_K", "6"))
+    min_similarity_score = float(os.getenv("MIN_SIMILARITY_SCORE", "0.69"))
+    port = int(os.getenv("PORT", "8001"))
+
+    if chunk_size < 1:
+        raise ValueError("CHUNK_SIZE must be a positive integer.")
+    if not 0 <= chunk_overlap < chunk_size:
+        raise ValueError("CHUNK_OVERLAP must be non-negative and smaller than CHUNK_SIZE.")
+    if top_k < 1:
+        raise ValueError("TOP_K must be a positive integer.")
+    if not math.isfinite(min_similarity_score) or not 0.0 <= min_similarity_score <= 1.0:
+        raise ValueError("MIN_SIMILARITY_SCORE must be a number between 0 and 1.")
+    if not 1 <= port <= 65535:
+        raise ValueError("PORT must be between 1 and 65535.")
+
     return Settings(
         base_dir=BASE_DIR,
         data_dir=_resolve_path(os.getenv("DATA_DIR", "./data")),
@@ -56,12 +74,12 @@ def get_settings() -> Settings:
         embedding_model_name=os.getenv("EMBEDDING_MODEL_NAME", "intfloat/multilingual-e5-base"),
         embedding_model_dir=_resolve_path(os.getenv("EMBEDDING_MODEL_DIR", "./models/multilingual-e5-base")),
         allow_model_download=_parse_bool(os.getenv("ALLOW_MODEL_DOWNLOAD"), default=False),
-        chunk_size=int(os.getenv("CHUNK_SIZE", "1100")),
-        chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "180")),
-        top_k=int(os.getenv("TOP_K", "6")),
-        min_similarity_score=float(os.getenv("MIN_SIMILARITY_SCORE", "0.69")),
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        top_k=top_k,
+        min_similarity_score=min_similarity_score,
         gemini_api_key=api_key,
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
         host=os.getenv("HOST", "0.0.0.0"),
-        port=int(os.getenv("PORT", "8000")),
+        port=port,
     )

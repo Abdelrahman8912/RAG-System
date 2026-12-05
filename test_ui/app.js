@@ -22,6 +22,7 @@
   const topKInput = document.getElementById("top-k");
   const minSimInput = document.getElementById("min-similarity");
   const geminiKeyInput = document.getElementById("gemini-key");
+  const serverApiKeyInput = document.getElementById("server-api-key");
   const toggleKeyBtn = document.getElementById("toggle-key-visibility");
   const apiKeyGroup = document.getElementById("api-key-group");
   const submitBtn = document.getElementById("submit-btn");
@@ -160,7 +161,7 @@
   // --- Helpers ---
   function getBaseUrl() {
     const raw = apiBaseUrlInput.value.trim().replace(/\/+$/, "");
-    return raw || "http://127.0.0.1:8000";
+    return raw || "http://127.0.0.1:8001";
   }
 
   try {
@@ -326,6 +327,7 @@
     }
 
     const customKey = mode === "ask" ? geminiKeyInput.value.trim() : "";
+    const serverApiKey = serverApiKeyInput.value.trim();
     const url = `${getBaseUrl()}${endpoint}`;
 
     const jsonBody = JSON.stringify(payload);
@@ -337,6 +339,9 @@
     if (customKey) {
       lines.push(`  -H "X-Gemini-API-Key: ${customKey}" \\`);
     }
+    if (serverApiKey) {
+      lines.push(`  -H "X-API-Key: ${serverApiKey}" \\`);
+    }
     lines.push(`  -d '${escapedBody}'`);
 
     return {
@@ -344,6 +349,7 @@
       url,
       payload,
       customKey,
+      serverApiKey,
       curlCommand: lines.join("\n"),
     };
   }
@@ -369,6 +375,11 @@
       if (mode === "ask" && typeof data.grounded === "boolean") {
         responseMetrics.appendChild(
           createPill(data.grounded ? "Grounded: true" : "Grounded: false", data.grounded ? "ok" : "warn")
+        );
+      }
+      if (typeof data.out_of_scope === "boolean") {
+        responseMetrics.appendChild(
+          createPill(data.out_of_scope ? "Out of scope" : "In scope", data.out_of_scope ? "warn" : "ok")
         );
       }
       const count = Array.isArray(data.sources)
@@ -535,6 +546,9 @@
     if (reqInfo.customKey) {
       headers["X-Gemini-API-Key"] = reqInfo.customKey;
     }
+    if (reqInfo.serverApiKey) {
+      headers["X-API-Key"] = reqInfo.serverApiKey;
+    }
 
     const startedAt = performance.now();
     try {
@@ -612,7 +626,11 @@
     statsOutput.appendChild(loading);
 
     try {
-      const res = await fetch(`${getBaseUrl()}/stats`);
+      const headers = {};
+      if (serverApiKeyInput.value.trim()) {
+        headers["X-API-Key"] = serverApiKeyInput.value.trim();
+      }
+      const res = await fetch(`${getBaseUrl()}/stats`, { headers });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
 

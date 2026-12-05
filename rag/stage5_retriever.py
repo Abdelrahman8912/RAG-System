@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -24,7 +25,7 @@ COLLEGE_HINTS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
     (("طب الأسنان", "طب اسنان", "الفم والأسنان", "الفم والاسنان", "الأسنان", "الاسنان", "أسنان", "اسنان", "dental", "oral"), ("oral and dental", "الفم والأسنان", "الفم والاسنان")),
     (("العلاج الطبيعي", "علاج طبيعي", "physical therapy"), ("physical therapy", "العلاج الطبيعي")),
     (("الطب البيطري", "طب بيطري", "بيطري", "veterinary"), ("veterinary medicine", "الطب البيطري")),
-    (("كلية الطب", "الطب البشري", "طب بشري", "الطب", "طب", "medicine"), ("faculty of medicine", "كلية الطب")),
+    (("كلية الطب", "الطب البشري", "طب بشري", "الطب", "medicine"), ("faculty of medicine", "كلية الطب")),
     (("الصيدلة", "صيدلة", "pharmacy"), ("pharmacy", "الصيدلة")),
     (("المعهد الفني للتمريض", "فني تمريض", "technical institute of nursing"), ("technical institute of nursing", "المعهد الفني للتمريض")),
     (("المعهد الفني الصحي", "فني صحي", "معهد صحي", "technical health"), ("technical health institute", "المعهد الفني الصحي")),
@@ -47,7 +48,7 @@ COLLEGE_HINTS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
 ]
 
 DOMAIN_HINTS: tuple[str, ...] = (
-    "جنوب الوادي", "قنا", "الأهلية", "الاهلية", "الأهليه", "الاهليه", "الحكومية", "الحكوميه",
+    "جنوب الوادي", "الأهلية", "الاهلية", "الأهليه", "الاهليه", "الحكومية", "الحكوميه",
     "تقديم", "أقدم", "اقدم", "تسجيل", "أسجل", "اسجل", "قبول", "شروط", "متطلبات", "أوراق", "اوراق",
     "مستندات", "مصاريف", "رسوم", "تنسيق", "تنسق", "كشف طبي", "مقابلة", "اختبار قدرات", "قدرات",
     "ثانوية عامة", "أزهر", "معادلة", "وافد", "وافدين", "أجنبي", "اجنبي", "أجانب", "اجانب", "مصري", "مصريين",
@@ -95,10 +96,6 @@ def _stem_token(tok: str) -> str:
             if tok.startswith(prefix) and len(tok) - len(prefix) >= 3:
                 tok = tok[len(prefix):]
                 break
-        if len(tok) >= 5 and tok[0] in ("و", "ب", "ل", "ك", "ف"):
-            # Strip single-letter clitic only if remainder looks meaningful
-            if tok[:2] not in ("كل", "ال"):
-                pass
     return tok
 
 
@@ -217,6 +214,52 @@ def _compute_rerank_boost(query: str, meta: dict[str, Any], prefer_lang: str | N
     return boost
 
 
+OTHER_UNIVERSITY_TERMS: tuple[str, ...] = (
+    "جامعة القاهرة", "جامعة عين شمس", "جامعة الإسكندرية", "جامعة أسيوط", "جامعة المنصورة",
+    "جامعة طنطا", "جامعة حلوان", "جامعة الأزهر", "جامعة المنيا", "جامعة سوهاج",
+    "جامعة بني سويف", "جامعة الزقازيق", "جامعة بنها", "جامعة المنوفية", "جامعة الفيوم",
+    "الجامعة الأمريكية", "الجامعة البريطانية", "الجامعة الألمانية",
+    "cairo university", "ain shams", "alexandria university", "assiut university",
+    "mansoura university", "tanta university", "helwan university", "al-azhar university",
+    "american university", "british university",
+)
+OWN_UNIVERSITY_TERMS: tuple[str, ...] = ("جنوب الوادي", "svu", "svnu", "south valley")
+
+
+def _is_other_university_query(query: str) -> bool:
+    q = _normalize_arabic(query)
+    if any(_normalize_arabic(t) in q for t in OWN_UNIVERSITY_TERMS):
+        return False
+    if any(_normalize_arabic(t) in q for t in OTHER_UNIVERSITY_TERMS):
+        return True
+
+    # Reject explicitly named Egyptian universities outside our own dataset,
+    # including names that are not in the curated list above.
+    match = re.search(r"(?:^|\s)(?:ال)?جامعه\s+([\w-]+)", q)
+    if match:
+        first_name = match.group(1)
+        generic_types = {
+            "اهليه", "الاهليه", "حكوميه", "الحكوميه", "وطنيه", "الوطنيه",
+            "خاصه", "الخاصه", "عامه", "العامه", "المصريه",
+        }
+        return first_name not in generic_types
+    return False
+
+
+def _rrf_fuse(vector_results, bm25_results, top_k, k=60):
+    """Reciprocal Rank Fusion of two ranked chunk lists (prefers the vector chunk object)."""
+    scores: dict[str, float] = {}
+    by_id: dict[str, Any] = {}
+    for results in (vector_results, bm25_results):
+        for rank, chunk in enumerate(results, start=1):
+            scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + 1.0 / (k + rank)
+            by_id.setdefault(chunk.chunk_id, chunk)
+    for chunk in vector_results:
+        by_id[chunk.chunk_id] = chunk
+    ordered = sorted(scores, key=scores.get, reverse=True)
+    return [by_id[i] for i in ordered[:top_k]]
+
+
 class Retriever:
     """Retrieves top-k matching chunks from ChromaDB (vector search or smart BM25+intent fallback)."""
 
@@ -231,6 +274,7 @@ class Retriever:
         self.indexer = indexer
         self.default_top_k = default_top_k
         self.min_similarity = min_similarity
+        self.hybrid = os.getenv("HYBRID_SEARCH", "false").strip().lower() in {"1", "true", "yes", "on"}
 
     def retrieve(
         self,
@@ -245,13 +289,25 @@ class Retriever:
         if total == 0:
             return []
 
+        if _is_other_university_query(query):
+            return []
+
+        normalized_query = _normalize_arabic(query)
+        has_domain_hint = any(_normalize_arabic(hint) in normalized_query for hint in DOMAIN_HINTS)
+        has_college_hint = any(
+            any(_normalize_arabic(term) in normalized_query for term in terms)
+            for terms, _ in COLLEGE_HINTS
+        )
+        if not has_domain_hint and not has_college_hint:
+            return []
+
         final_k = min(top_k or self.default_top_k, total)
         threshold = self.min_similarity if min_similarity is None else min_similarity
         where_filter = _build_where_filter(university_type, student_type)
         query_lang = "ar" if ARABIC_CHAR_RE.search(query or "") else "en"
 
         if self.embedder.available:
-            return self._retrieve_vector(
+            vec_results = self._retrieve_vector(
                 collection=collection,
                 total=total,
                 query=query,
@@ -260,6 +316,17 @@ class Retriever:
                 threshold=threshold,
                 where_filter=where_filter,
             )
+            if not self.hybrid:
+                return vec_results
+            bm_results = self._retrieve_bm25_from_chromadb(
+                collection=collection,
+                query=query,
+                query_lang=query_lang,
+                final_k=final_k,
+                threshold=threshold,
+                where_filter=where_filter,
+            )
+            return _rrf_fuse(vec_results, bm_results, final_k)
 
         return self._retrieve_bm25_from_chromadb(
             collection=collection,
@@ -374,8 +441,10 @@ class Retriever:
         )
 
         # Require either explicit domain/college signal or meaningful BM25 term hits
-        if not has_domain_hint and not has_college_hint and max_bm25 < 2.0:
-            return []
+        if not has_domain_hint and not has_college_hint:
+            matched_terms = sum(1 for qt in set(q_tokens) if df[qt] > 0)
+            if max_bm25 < 2.0 or matched_terms < 2:
+                return []
 
         scored: list[RetrievedChunk] = []
         for cid, doc, meta, bm25 in zip(ids, docs, metas, raw_bm25):

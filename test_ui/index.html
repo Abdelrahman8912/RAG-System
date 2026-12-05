@@ -52,7 +52,7 @@
             type="url"
             id="api-base-url"
             name="api_base_url"
-            value="http://127.0.0.1:8000"
+            value="http://127.0.0.1:8001"
             dir="ltr"
             autocorrect="off"
             autocapitalize="none"
@@ -187,6 +187,22 @@
                     >إظهار</button>
                   </div>
                   <span id="gemini-key-help" class="hint">يُرسل في الهيدر <code>X-Gemini-API-Key</code> فقط عند كتابته هنا.</span>
+                </div>
+
+                <div class="form-group full-span">
+                  <label for="server-api-key">مفتاح حماية الخادم (<code>X-API-Key</code>)</label>
+                  <input
+                    type="password"
+                    id="server-api-key"
+                    name="server_api_key"
+                    dir="ltr"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    placeholder="اتركه فارغاً إذا لم يفعّل الخادم API_KEY"
+                  >
+                  <span class="hint">يُرسل مع الطلب ولا يُحفظ في المتصفح.</span>
                 </div>
               </div>
             </details>

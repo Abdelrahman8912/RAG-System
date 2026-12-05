@@ -41,12 +41,20 @@ class SVURagPipeline:
     def build_index(self, reset: bool = True) -> dict[str, Any]:
         """Execute Stages 1 -> 2 -> 3 -> 4 and persist the ChromaDB index."""
         docs = load_documents(self.settings.data_dir)
+        if not docs:
+            raise ValueError(f"No records found in dataset directory: {self.settings.data_dir}")
         chunks = chunk_documents(
             docs,
             chunk_size=self.settings.chunk_size,
             chunk_overlap=self.settings.chunk_overlap,
         )
-        embeddings = self.embedder.embed_passages([c.text for c in chunks])
+        if not chunks:
+            raise ValueError("Dataset loaded successfully but produced no indexable chunks.")
+        embeddings = (
+            self.embedder.embed_passages([c.text for c in chunks])
+            if self.embedder.available
+            else None
+        )
         indexed_count = self.indexer.build_index(chunks, embeddings, reset=reset)
         return {
             "documents_loaded": len(docs),
@@ -98,6 +106,7 @@ class SVURagPipeline:
                 "answer": not_found_message(lang),
                 "language": lang,
                 "grounded": False,
+                "out_of_scope": True,
                 "reason": "no_relevant_chunks",
                 "sources": [],
                 "pipeline_stages": [
@@ -139,6 +148,7 @@ class SVURagPipeline:
             "answer": gen_result["answer"],
             "language": gen_result["language"],
             "grounded": gen_result["grounded"],
+            "out_of_scope": not bool(gen_result["grounded"]),
             "reason": gen_result["reason"],
             "sources": sources,
             "pipeline_stages": [
