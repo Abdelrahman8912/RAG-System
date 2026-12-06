@@ -39,7 +39,7 @@ def load_documents(data_dir: Path) -> list[RawDocument]:
     if not data_dir.exists():
         raise FileNotFoundError(f"Data directory not found: {data_dir}")
 
-    json_files = sorted(data_dir.glob("*.json"))
+    json_files = sorted(data_dir.rglob("*.json"))
     if not json_files:
         raise FileNotFoundError(f"No .json files found in {data_dir}")
 
@@ -51,12 +51,17 @@ def load_documents(data_dir: Path) -> list[RawDocument]:
             raise ValueError(f"Expected JSON array in {json_path.name}")
 
         lang = "ar" if json_path.stem.endswith("_ar") else "en"
+        relative_source = json_path.relative_to(data_dir)
+        source_name = relative_source.as_posix()
+        # Include the dataset folder in IDs so shared records can safely exist
+        # in both isolated datasets without colliding in ChromaDB.
+        id_prefix = "_".join(relative_source.with_suffix("").parts)
         for idx, item in enumerate(records):
-            doc_id = f"{json_path.stem}_{idx:03d}"
+            doc_id = f"{id_prefix}_{idx:03d}"
             documents.append(
                 RawDocument(
                     doc_id=doc_id,
-                    source_file=json_path.name,
+                    source_file=source_name,
                     language=lang,
                     record_index=idx,
                     college=str(item.get("college", "")).strip(),

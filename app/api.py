@@ -173,7 +173,11 @@ def root() -> dict[str, Any]:
             "health": "GET /health",
             "stats": "GET /stats",
             "retrieve": "POST /retrieve",
+            "retrieve_public": "POST /retrieve/public",
+            "retrieve_national": "POST /retrieve/national",
             "ask": "POST /ask",
+            "ask_public": "POST /ask/public",
+            "ask_national": "POST /ask/national",
             "ask_stream": "POST /ask/stream (plain-text streaming)",
         },
         "auth": "send X-API-Key if the server has API_KEY configured",
@@ -202,12 +206,16 @@ def stats() -> dict[str, Any]:
 
 @app.post("/retrieve", dependencies=GUARDS)
 def retrieve(req: RetrieveRequest) -> dict[str, Any]:
+    return _retrieve(req)
+
+
+def _retrieve(req: RetrieveRequest, university_type: str | None = None) -> dict[str, Any]:
     pipeline = _get_pipeline()
     chunks = pipeline.retrieve(
         query=req.question,
         top_k=req.top_k,
         min_similarity=req.min_similarity,
-        university_type=req.university_type,
+        university_type=university_type or req.university_type,
         student_type=req.student_type,
     )
     return {
@@ -221,10 +229,22 @@ def retrieve(req: RetrieveRequest) -> dict[str, Any]:
     }
 
 
-@app.post("/ask", dependencies=GUARDS)
-def ask(
+@app.post("/retrieve/public", dependencies=GUARDS)
+def retrieve_public(req: RetrieveRequest) -> dict[str, Any]:
+    """Retrieve only records for South Valley University's public university."""
+    return _retrieve(req, university_type="Public")
+
+
+@app.post("/retrieve/national", dependencies=GUARDS)
+def retrieve_national(req: RetrieveRequest) -> dict[str, Any]:
+    """Retrieve only records for South Valley National University."""
+    return _retrieve(req, university_type="National")
+
+
+def _ask(
     req: AskRequest,
-    x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-API-Key"),
+    x_gemini_api_key: str | None,
+    university_type: str | None = None,
 ) -> dict[str, Any]:
     pipeline = _get_pipeline()
     question = _resolve_question(req, pipeline, x_gemini_api_key)
@@ -233,7 +253,7 @@ def ask(
             query=question,
             top_k=req.top_k,
             min_similarity=req.min_similarity,
-            university_type=req.university_type,
+            university_type=university_type or req.university_type,
             student_type=req.student_type,
             api_key_override=x_gemini_api_key,
         )
@@ -248,6 +268,32 @@ def ask(
     if not result.get("grounded"):
         _log_unanswered(req.question, str(result.get("reason", "")))
     return result
+
+
+@app.post("/ask", dependencies=GUARDS)
+def ask(
+    req: AskRequest,
+    x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-API-Key"),
+) -> dict[str, Any]:
+    return _ask(req, x_gemini_api_key)
+
+
+@app.post("/ask/public", dependencies=GUARDS)
+def ask_public(
+    req: AskRequest,
+    x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-API-Key"),
+) -> dict[str, Any]:
+    """Answer using only South Valley University's public university records."""
+    return _ask(req, x_gemini_api_key, university_type="Public")
+
+
+@app.post("/ask/national", dependencies=GUARDS)
+def ask_national(
+    req: AskRequest,
+    x_gemini_api_key: str | None = Header(default=None, alias="X-Gemini-API-Key"),
+) -> dict[str, Any]:
+    """Answer using only South Valley National University records."""
+    return _ask(req, x_gemini_api_key, university_type="National")
 
 
 @app.post("/ask/stream", dependencies=GUARDS)

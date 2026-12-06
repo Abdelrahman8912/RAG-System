@@ -72,8 +72,8 @@ TASHKEEL_RE = re.compile(r"[\u064B-\u065F\u0670\u0640]")
 WORD_RE = re.compile(r"[\u0600-\u06FFa-z0-9]{2,}")
 
 UNIV_FILTER_MAP = {
-    "National": ["National", "أهلية"],
-    "Public": ["Public", "حكومية"],
+    "National": ["National", "أهلية", "Public / National", "حكومية / أهلية"],
+    "Public": ["Public", "حكومية", "Public / National", "حكومية / أهلية"],
     "Public / National": ["Public / National", "حكومية / أهلية"],
 }
 
